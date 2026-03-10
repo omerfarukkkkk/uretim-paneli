@@ -1,0 +1,632 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PARSAN - Akıllı Üretim Paneli</title>
+
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Chart.js -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <!-- FontAwesome -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <!-- Google Fonts (Inter) -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <!-- SheetJS (Excel İşlemleri İçin) -->
+    <script src="https://cdn.sheetjs.com/xlsx-0.20.1/package/dist/xlsx.full.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js"></script>
+
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                fontFamily: { sans: ['Inter', 'sans-serif'] },
+                extend: {
+                    colors: {
+                        slate: { 850: '#151e2e', 900: '#0f172a', 950: '#020617' },
+                        brand: { 500: '#3b82f6', 600: '#2563eb', accent: '#8b5cf6' }
+                    }
+                }
+            }
+        }
+    </script>
+
+    <style>
+        body { background-color: #0f172a; color: #e2e8f0; }
+        ::-webkit-scrollbar { width: 6px; height: 6px; }
+        ::-webkit-scrollbar-track { background: #1e293b; }
+        ::-webkit-scrollbar-thumb { background: #475569; border-radius: 3px; }
+        ::-webkit-scrollbar-thumb:hover { background: #64748b; }
+        .glass-panel {
+            background: rgba(30, 41, 59, 0.7);
+            backdrop-filter: blur(10px);
+            -webkit-backdrop-filter: blur(10px);
+            border: 1px solid rgba(255, 255, 255, 0.08);
+        }
+        .toast-enter { animation: slideIn 0.3s ease-out forwards; }
+        @keyframes slideIn { from { transform: translateX(100%); opacity: 0; } to { transform: translateX(0); opacity: 1; } }
+        .modal-open { opacity: 1 !important; pointer-events: auto !important; }
+        .modal-open .modal-box { transform: scale(1) !important; }
+        .dash-card:hover { transform: translateY(-4px); border-color: #3b82f6; }
+    </style>
+
+    <style type="text/tailwindcss">
+        .modern-input { @apply w-full bg-slate-900 border border-slate-700 rounded-lg pl-9 pr-3 py-2 text-xs text-white focus:ring-1 focus:ring-brand-500 focus:border-transparent outline-none transition-all duration-300 placeholder-slate-500; }
+        .nav-tab { @apply flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium text-slate-400 hover:text-white hover:bg-slate-800 transition-all border border-transparent whitespace-nowrap; }
+        .nav-tab.active { @apply bg-brand-600 text-white shadow-lg shadow-brand-500/20 border-brand-500; }
+        .input-icon { @apply absolute left-3 top-1/2 transform -translate-y-1/2 text-slate-500 text-xs; }
+        .section-header { @apply text-xs font-bold uppercase tracking-wider mb-3 flex items-center gap-2 border-b border-white/5 pb-2; }
+        .kanban-card { @apply bg-slate-800 p-3 rounded border border-slate-700 hover:border-brand-500 transition-all cursor-move shadow-sm mb-2 text-sm; }
+    </style>
+</head>
+<body class="flex flex-col h-screen overflow-hidden text-sm md:text-base">
+
+    <!-- Toast Container -->
+    <div id="toast-container" class="fixed top-5 right-5 z-[100] flex flex-col gap-2"></div>
+
+    <!-- CUSTOM MODAL -->
+    <div id="custom-modal" class="fixed inset-0 z-[110] bg-black/80 backdrop-blur-md flex items-center justify-center opacity-0 pointer-events-none transition-opacity duration-300">
+        <div id="modal-box" class="modal-box bg-slate-900 border border-slate-700 rounded-xl p-6 w-full max-w-sm shadow-2xl transform scale-95 transition-transform duration-300">
+            <h3 id="modal-title" class="text-lg font-bold text-white mb-2">Başlık</h3>
+            <p id="modal-message" class="text-slate-400 text-sm mb-4">Mesaj içeriği buraya gelecek.</p>
+            <div id="modal-input-container" class="mb-4 hidden">
+                <input type="text" id="modal-input" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-4 py-2 text-white focus:ring-2 focus:ring-brand-500 outline-none" placeholder="Değer giriniz...">
+            </div>
+            <div class="flex justify-end gap-3 mt-6">
+                <button id="modal-cancel-btn" onclick="closeModal()" class="px-4 py-2 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition text-sm font-medium">İptal</button>
+                <button id="modal-confirm-btn" class="px-4 py-2 rounded-lg bg-brand-600 hover:bg-brand-500 text-white text-sm font-medium transition shadow-lg shadow-brand-500/20">Onayla</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- HEADER -->
+    <header class="h-16 bg-slate-900 border-b border-slate-800 flex items-center justify-between px-4 md:px-8 z-20 shrink-0">
+        <div class="flex items-center gap-3">
+            <img src="https://www.parsan.com/tr/wp-content/uploads/2019/10/altresim3.jpg" alt="PARSAN" class="h-10 w-auto bg-white p-1 rounded">
+        </div>
+        <div class="flex items-center gap-3">
+            <div class="flex items-center bg-slate-800 rounded-lg p-1 border border-slate-700">
+                <div class="relative group">
+                    <select id="machineSelect" class="appearance-none bg-transparent text-white text-sm pl-3 pr-8 py-1.5 focus:outline-none cursor-pointer w-40"></select>
+                    <div class="pointer-events-none absolute inset-y-0 right-0 flex items-center px-2 text-slate-400"><i class="fa-solid fa-chevron-down text-xs"></i></div>
+                </div>
+                <div class="w-px h-4 bg-slate-600 mx-1"></div>
+                <button onclick="openAddMachineModal()" class="w-7 h-7 rounded hover:bg-slate-700 text-emerald-400 flex items-center justify-center transition" title="Ekle"><i class="fa-solid fa-plus"></i></button>
+                <button onclick="openDeleteMachineModal()" class="w-7 h-7 rounded hover:bg-slate-700 text-red-400 flex items-center justify-center transition" title="Sil"><i class="fa-solid fa-trash-can"></i></button>
+            </div>
+            <div class="h-6 w-px bg-slate-700 hidden md:block"></div>
+            <div class="flex gap-2">
+                <button onclick="saveSnapshot()" class="flex items-center gap-2 bg-blue-600 hover:bg-blue-500 border border-blue-500 text-white px-3 py-1.5 rounded-lg transition text-xs font-medium shadow-lg"><i class="fa-solid fa-floppy-disk"></i> <span class="hidden md:inline">Kaydet</span></button>
+                <button onclick="downloadExcel()" class="flex items-center gap-2 bg-emerald-700 hover:bg-emerald-600 border border-emerald-600 text-white px-3 py-1.5 rounded-lg transition text-xs font-medium shadow-lg"><i class="fa-solid fa-file-excel"></i> <span class="hidden md:inline">Rapor</span></button>
+                <label class="flex items-center gap-2 bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300 hover:text-white px-3 py-1.5 rounded-lg transition text-xs font-medium cursor-pointer"><i class="fa-solid fa-folder-open"></i> <span class="hidden md:inline">Yükle</span><input type="file" class="hidden" accept=".xlsx, .xls" onchange="uploadBackupExcel(this)"></label>
+                <button onclick="downloadBackupExcel()" class="flex items-center gap-2 bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300 hover:text-white px-3 py-1.5 rounded-lg transition text-xs font-medium"><i class="fa-solid fa-download"></i> <span class="hidden md:inline">Yedek Al</span></button>
+            </div>
+        </div>
+    </header>
+
+    <!-- NAV -->
+    <nav class="bg-slate-900/50 backdrop-blur-sm border-b border-slate-800 px-4 md:px-8 py-3 overflow-x-auto shrink-0 sticky top-0 z-10 custom-scroll">
+        <div class="flex space-x-2 min-w-max">
+            <button onclick="switchTab('dashboard', event)" id="nav-dashboard" class="nav-tab bg-slate-800 text-slate-200 border-slate-700 hover:border-slate-500"><i class="fa-solid fa-th-large"></i> Genel Bakış</button>
+            <div class="w-px h-6 bg-slate-700 mx-2 self-center"></div>
+            <button onclick="switchTab('oee', event)" id="nav-oee" class="nav-tab active"><i class="fa-solid fa-chart-pie"></i> OEE Analizi</button>
+            <button onclick="switchTab('pareto', event)" id="nav-pareto" class="nav-tab"><i class="fa-solid fa-chart-simple"></i> Pareto Analizi</button>
+            <button onclick="switchTab('compare', event)" id="nav-compare" class="nav-tab text-blue-400 border-blue-500/0 hover:border-blue-500/50"><i class="fa-solid fa-chart-line"></i> Karşılaştır</button>
+            <div class="w-px h-6 bg-slate-700 mx-2 self-center"></div>
+            <button onclick="switchTab('capacity', event)" id="nav-capacity" class="nav-tab"><i class="fa-solid fa-gauge-high"></i> Kapasite & Verim</button>
+            <button onclick="switchTab('takt', event)" id="nav-takt" class="nav-tab text-pink-400 border-pink-500/0 hover:border-pink-500/50"><i class="fa-solid fa-stopwatch-20"></i> Takt Zamanı</button>
+            <button onclick="switchTab('timeStudy', event)" id="nav-timeStudy" class="nav-tab"><i class="fa-solid fa-stopwatch"></i> Zaman Etüdü</button>
+            <div class="w-px h-6 bg-slate-700 mx-2 self-center"></div>
+            <button onclick="switchTab('smed', event)" id="nav-smed" class="nav-tab text-purple-400 border-purple-500/0 hover:border-purple-500/50"><i class="fa-solid fa-stopwatch-20"></i> SMED</button>
+            <button onclick="switchTab('kanban', event)" id="nav-kanban" class="nav-tab text-sky-400 border-sky-500/0 hover:border-sky-500/50"><i class="fa-solid fa-list-check"></i> Kanban</button>
+            <button onclick="switchTab('logbook', event)" id="nav-logbook" class="nav-tab text-yellow-400 border-yellow-500/0 hover:border-yellow-500/50"><i class="fa-solid fa-book"></i> Günlük</button>
+        </div>
+    </nav>
+
+    <!-- CONTENT -->
+    <main class="flex-1 overflow-y-auto p-4 md:p-8 relative bg-gradient-to-br from-slate-900 to-slate-950">
+
+        <div id="dashboard-tab" class="tab-content hidden"><div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6" id="dashboard-grid"></div></div>
+
+        <div id="oee-tab" class="tab-content animate-fade-in space-y-6">
+             <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+                <div class="glass-panel p-5 rounded-xl border-l-4 border-brand-500 relative overflow-hidden group"><div class="absolute right-0 top-0 p-4 opacity-10 group-hover:scale-110 transition duration-500"><i class="fa-solid fa-bullseye text-6xl text-brand-500"></i></div><p class="text-slate-400 text-xs uppercase tracking-wider font-semibold">Genel OEE</p><h3 class="text-3xl font-bold text-white mt-1" id="res_oee">-%</h3><p class="text-xs text-brand-400 mt-2" id="oee_comment">Veri Girişi Bekleniyor...</p></div>
+                <div class="glass-panel p-5 rounded-xl border-l-4 border-blue-400"><p class="text-slate-400 text-xs uppercase tracking-wider font-semibold">Kullanılabilirlik</p><h3 class="text-2xl font-bold text-blue-400 mt-1" id="res_availability">-%</h3><div class="w-full bg-slate-800 h-1.5 rounded-full mt-3 overflow-hidden"><div id="bar_availability" class="bg-blue-400 h-full rounded-full" style="width: 0%"></div></div></div>
+                <div class="glass-panel p-5 rounded-xl border-l-4 border-amber-400"><p class="text-slate-400 text-xs uppercase tracking-wider font-semibold">Performans</p><h3 class="text-2xl font-bold text-amber-400 mt-1" id="res_performance">-%</h3><div class="w-full bg-slate-800 h-1.5 rounded-full mt-3 overflow-hidden"><div id="bar_performance" class="bg-amber-400 h-full rounded-full" style="width: 0%"></div></div></div>
+                <div class="glass-panel p-5 rounded-xl border-l-4 border-emerald-400"><p class="text-slate-400 text-xs uppercase tracking-wider font-semibold">Kalite</p><h3 class="text-2xl font-bold text-emerald-400 mt-1" id="res_quality">-%</h3><div class="w-full bg-slate-800 h-1.5 rounded-full mt-3 overflow-hidden"><div id="bar_quality" class="bg-emerald-400 h-full rounded-full" style="width: 0%"></div></div></div>
+            </div>
+            <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                <div class="glass-panel p-6 rounded-xl lg:col-span-2 flex flex-col order-2 lg:order-1"><h3 class="text-lg font-semibold text-white mb-4">OEE Bileşen Analizi</h3><div class="flex-1 min-h-[300px]"><canvas id="oeeChart"></canvas></div></div>
+                <div class="glass-panel p-0 rounded-xl overflow-hidden order-1 lg:order-2 flex flex-col h-full"><div class="p-4 bg-slate-800/80 border-b border-slate-700 flex justify-between items-center backdrop-blur"><h3 class="text-sm font-semibold text-white flex items-center gap-2"><i class="fa-solid fa-sliders text-brand-500"></i> Veri Girişi</h3><button onclick="calculateOEE()" class="bg-brand-600 hover:bg-brand-500 text-white text-xs font-bold px-4 py-2 rounded-full transition shadow-lg active:scale-95"><i class="fa-solid fa-rotate mr-1"></i> HESAPLA</button></div>
+                    <div class="p-4 space-y-4 overflow-y-auto custom-scroll flex-1">
+                        <div class="bg-blue-900/10 border border-blue-500/20 rounded-lg p-3"><div class="section-header text-blue-400"><i class="fa-solid fa-clock"></i> Kullanılabilirlik</div><div class="space-y-3"><div><label class="text-[10px] text-slate-400 uppercase font-bold ml-1">Vardiya (Dk)</label><div class="relative"><i class="fa-solid fa-business-time input-icon"></i><input type="number" id="oee_shiftTime" class="modern-input focus:ring-blue-500" placeholder="Örn: 480"></div></div><div class="grid grid-cols-2 gap-2"><div><label class="text-[10px] text-slate-400 uppercase font-bold ml-1">Planlı Duruş</label><div class="relative"><i class="fa-solid fa-mug-hot input-icon"></i><input type="number" id="oee_plannedDowntime" class="modern-input focus:ring-blue-500" placeholder="Mola (Dk)"></div></div><div><label class="text-[10px] text-red-300 uppercase font-bold ml-1">Arıza / Bekleme</label><div class="relative"><i class="fa-solid fa-triangle-exclamation input-icon text-red-400"></i><input type="number" id="oee_unplannedDowntime" class="modern-input focus:ring-red-500 border-red-900/30" placeholder="Arıza (Dk)"></div></div></div></div></div>
+                        <div class="bg-amber-900/10 border border-amber-500/20 rounded-lg p-3"><div class="section-header text-amber-400"><i class="fa-solid fa-gauge-high"></i> Performans</div><div class="grid grid-cols-2 gap-2"><div><label class="text-[10px] text-slate-400 uppercase font-bold ml-1">İdeal Çevrim</label><div class="relative"><i class="fa-solid fa-stopwatch input-icon"></i><input type="number" id="oee_idealCycle" class="modern-input focus:ring-amber-500" placeholder="Saniye"></div></div><div><label class="text-[10px] text-slate-400 uppercase font-bold ml-1">Toplam Üretim</label><div class="relative"><i class="fa-solid fa-boxes-stacked input-icon"></i><input type="number" id="oee_totalCount" class="modern-input focus:ring-amber-500" placeholder="Adet"></div></div></div></div>
+                        <div class="bg-emerald-900/10 border border-emerald-500/20 rounded-lg p-3"><div class="section-header text-emerald-400"><i class="fa-solid fa-check-double"></i> Kalite</div><div class="relative"><label class="text-[10px] text-red-300 uppercase font-bold ml-1">Hatalı (Fire) Ürün</label><div class="relative"><i class="fa-solid fa-trash input-icon text-red-400"></i><input type="number" id="oee_rejectCount" class="modern-input focus:ring-emerald-500 border-red-900/30" placeholder="Hatalı Adet"></div></div></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div id="pareto-tab" class="tab-content hidden space-y-6">
+            <div class="grid grid-cols-1 lg:grid-cols-3 gap-6 h-full">
+                <div class="glass-panel p-6 rounded-xl h-fit">
+                    <h3 class="text-lg font-semibold text-white mb-4">Arıza / Duruş Kaydı</h3>
+                    <div class="space-y-3">
+                        <div><label class="text-xs text-slate-400">Duruş Sebebi</label><div class="relative"><i class="fa-solid fa-tag input-icon"></i><input type="text" id="pareto_reason" class="modern-input pl-10" placeholder="Örn: Motor Isınması"></div></div>
+                        <div><label class="text-xs text-slate-400">Süre (Dk) veya Adet</label><div class="relative"><i class="fa-solid fa-hashtag input-icon"></i><input type="number" id="pareto_count" class="modern-input pl-10" placeholder="Değer giriniz"></div></div>
+                        <button onclick="addParetoData()" class="w-full bg-emerald-600 hover:bg-emerald-500 text-white font-medium py-2 rounded-lg transition shadow-lg flex items-center justify-center gap-2"><i class="fa-solid fa-plus"></i> Listeye Ekle</button>
+                    </div>
+                    <div class="mt-6"><h4 class="text-sm font-semibold text-slate-300 mb-2 border-b border-slate-700 pb-2">Kayıtlı Sebepler</h4><div class="overflow-y-auto max-h-64 custom-scroll pr-1"><table class="w-full text-sm"><tbody id="paretoTableBody" class="divide-y divide-slate-800"></tbody></table></div></div>
+                </div>
+                <div class="glass-panel p-6 rounded-xl lg:col-span-2 flex flex-col"><div class="flex justify-between items-center mb-4"><h3 class="text-lg font-semibold text-white">Pareto Analizi (80/20 Kuralı)</h3><span class="text-xs text-slate-500 bg-slate-800 px-2 py-1 rounded">Kümülatif % ve Sıklık</span></div><div class="flex-1 relative min-h-[400px]"><canvas id="paretoChart"></canvas></div></div>
+            </div>
+        </div>
+
+        <div id="compare-tab" class="tab-content hidden space-y-6">
+            <div class="grid grid-cols-1 lg:grid-cols-3 gap-6 h-full">
+                <div class="glass-panel p-6 rounded-xl flex flex-col h-full overflow-hidden">
+                    <div class="flex justify-between items-center mb-4 pb-2 border-b border-slate-700"><h3 class="text-lg font-semibold text-blue-400">Kayıt Geçmişi</h3><span class="text-xs text-slate-500" id="history_count">0 Kayıt</span></div>
+                    <div class="flex-1 overflow-y-auto custom-scroll pr-2 space-y-2" id="history_list"></div>
+                </div>
+                <div class="lg:col-span-2 glass-panel p-6 rounded-xl flex flex-col"><h3 class="text-lg font-semibold text-white mb-4">Performans Trendi</h3><div class="flex-1 relative min-h-[400px]"><canvas id="trendChart"></canvas></div></div>
+            </div>
+        </div>
+
+        <div id="capacity-tab" class="tab-content hidden space-y-6">
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                <div class="glass-panel p-6 rounded-xl border-t-4 border-amber-500"><div class="flex justify-between items-start mb-6"><div><h3 class="text-xl font-bold text-white">Kapasite Kullanımı</h3><p class="text-slate-400 text-sm">Planlanan vs Gerçekleşen</p></div><div class="bg-amber-500/20 p-3 rounded-lg text-amber-500"><i class="fa-solid fa-battery-half text-2xl"></i></div></div><div class="flex items-end gap-2 mb-6"><span class="text-5xl font-bold text-white" id="res_capacity">0%</span><span class="text-sm text-slate-400 mb-2">Kullanım Oranı</span></div><div class="space-y-4 bg-slate-900/50 p-4 rounded-lg"><div class="grid grid-cols-2 gap-4"><div><label class="text-xs text-slate-500">Kullanılabilir Süre (Saat)</label><input type="number" id="cap_time" class="modern-input h-9 text-sm pl-4"></div><div><label class="text-xs text-slate-500">Teorik Kapasite (Adet/Saat)</label><input type="number" id="cap_theoretical" class="modern-input h-9 text-sm pl-4"></div></div><div><label class="text-xs text-slate-500">Gerçekleşen Üretim (Adet)</label><input type="number" id="cap_actual" class="modern-input h-9 text-sm pl-4"></div><button onclick="calculateCapacity()" class="w-full bg-amber-600 hover:bg-amber-500 text-white py-2 rounded transition text-sm font-medium">Hesapla</button></div></div>
+                <div class="glass-panel p-6 rounded-xl border-t-4 border-emerald-500"><div class="flex justify-between items-start mb-6"><div><h3 class="text-xl font-bold text-white">Verimlilik Analizi</h3><p class="text-slate-400 text-sm">Standart vs Gerçek Süre</p></div><div class="bg-emerald-500/20 p-3 rounded-lg text-emerald-500"><i class="fa-solid fa-arrow-trend-up text-2xl"></i></div></div><div class="flex items-end gap-2 mb-6"><span class="text-5xl font-bold text-white" id="res_efficiency">0%</span><span class="text-sm text-slate-400 mb-2">Verimlilik</span></div><div class="space-y-4 bg-slate-900/50 p-4 rounded-lg"><div><label class="text-xs text-slate-500">Standart Süre (Saat)</label><input type="number" id="eff_stdHours" class="modern-input h-9 text-sm pl-4" placeholder="İş için öngörülen"></div><div><label class="text-xs text-slate-500">Gerçekleşen Süre (Saat)</label><input type="number" id="eff_actHours" class="modern-input h-9 text-sm pl-4" placeholder="İş için harcanan"></div><button onclick="calculateEfficiency()" class="w-full bg-emerald-600 hover:bg-emerald-500 text-white py-2 rounded transition text-sm font-medium">Hesapla</button></div></div>
+            </div>
+        </div>
+
+        <div id="takt-tab" class="tab-content hidden space-y-6">
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-6 h-full">
+                <div class="glass-panel p-6 rounded-xl border-t-4 border-pink-500 flex flex-col justify-between"><div><div class="flex justify-between items-start mb-6"><div><h3 class="text-xl font-bold text-white">Takt Zamanı Hesaplayıcı</h3><p class="text-slate-400 text-sm">Müşteri talebine yetişme hızı</p></div><div class="bg-pink-500/20 p-3 rounded-lg text-pink-500"><i class="fa-solid fa-stopwatch-20 text-2xl"></i></div></div><div class="space-y-4 bg-slate-900/50 p-4 rounded-lg"><div><label class="text-xs text-slate-500">Net Çalışma Süresi (Dakika)</label><input type="number" id="takt_time_available" class="modern-input" placeholder="Örn: 420 (Vardiya - Mola)"></div><div><label class="text-xs text-slate-500">Günlük Müşteri Talebi (Adet)</label><input type="number" id="takt_demand" class="modern-input" placeholder="Örn: 1200"></div><button onclick="calculateTakt()" class="w-full bg-pink-600 hover:bg-pink-500 text-white py-2 rounded transition text-sm font-medium">Hesapla</button></div></div><div class="mt-6 text-center"><div class="text-sm text-slate-400 mb-1">Olması Gereken Hız (Takt)</div><div class="text-5xl font-mono font-bold text-white" id="res_takt">0.0 sn</div><div class="text-xs text-slate-500 mt-1">Her parçada hedeflenen süre</div></div></div>
+                <div class="glass-panel p-6 rounded-xl flex flex-col justify-center items-center text-center"><h3 class="text-lg font-semibold text-white mb-6">Hız Analizi</h3><div id="takt_status_icon" class="w-24 h-24 rounded-full bg-slate-800 flex items-center justify-center text-4xl mb-4 transition-all duration-500"><i class="fa-solid fa-question text-slate-500"></i></div><div id="takt_status_text" class="text-xl font-bold text-white mb-2">Veri Bekleniyor</div><p id="takt_status_desc" class="text-sm text-slate-400 px-8">OEE verilerindeki ideal çevrim süresi ile karşılaştırma yapmak için hesapla butonuna basın.</p></div>
+            </div>
+        </div>
+
+        <div id="timeStudy-tab" class="tab-content hidden space-y-4">
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-4 h-full pb-2">
+                <div class="flex flex-col gap-3 h-full overflow-y-auto custom-scroll pr-1">
+                    <div class="glass-panel p-4 rounded-xl shrink-0"><h3 class="text-sm font-bold text-slate-400 uppercase mb-2 flex items-center gap-2"><i class="fa-solid fa-wrench"></i> Ölçüm Kurulumu</h3><div class="space-y-2"><div><label class="text-xs text-slate-500">Operasyon Adımları (Virgülle ayırın)</label><input type="text" id="ts_steps_input" class="modern-input" placeholder="Örn: Yükleme, İşleme, Boşaltma" onchange="setupTimeStudySteps()"></div><div><label class="text-xs text-slate-500">Tolerans Payı (PFD %)</label><input type="number" id="ts_allowance" class="modern-input" value="15" onchange="recalcTimeStudy()"></div></div></div>
+                    <div class="glass-panel p-4 rounded-xl flex-1 flex flex-col items-center justify-center text-center relative overflow-hidden min-h-[300px]"><div class="absolute top-0 left-0 w-full h-1 bg-gradient-to-r from-blue-500 via-purple-500 to-pink-500"></div><div id="ts_current_step_display" class="bg-slate-800 px-4 py-1 rounded-full text-sm text-brand-400 mb-2 font-bold border border-slate-700 animate-pulse">Hazır Bekleniyor</div><div class="font-mono text-5xl font-bold text-white mb-4 tracking-tighter drop-shadow-2xl" id="stopwatch">00:00<span class="text-2xl text-slate-500">.00</span></div><div class="grid grid-cols-2 gap-2 w-full mb-4 max-w-xs"><div><label class="text-[10px] text-slate-500 uppercase block mb-1">Tempo Rating (%)</label><input type="number" id="ts_rating" class="modern-input text-center font-bold text-yellow-400" value="100"></div><div class="flex flex-col justify-end"><label class="flex items-center justify-center gap-2 cursor-pointer bg-slate-800 p-2 rounded-lg border border-slate-700 hover:border-emerald-500 transition h-[38px]"><input type="checkbox" id="ts_is_va" class="hidden peer" checked><span class="w-2.5 h-2.5 rounded-full bg-slate-600 peer-checked:bg-emerald-500"></span><span class="text-[10px] text-slate-400 peer-checked:text-emerald-400 font-bold">Katma Değer (VA)</span></label></div></div><div class="flex gap-2 mb-4 w-full max-w-sm"><button onclick="startStopwatch()" class="flex-1 bg-slate-800 hover:bg-slate-700 text-white py-2 rounded-lg text-lg transition border border-slate-700"><i class="fa-solid fa-play"></i></button><button onclick="pauseStopwatch()" class="flex-1 bg-slate-800 hover:bg-slate-700 text-white py-2 rounded-lg text-lg transition border border-slate-700"><i class="fa-solid fa-pause"></i></button><button onclick="resetStopwatch()" class="flex-1 bg-slate-800 hover:bg-slate-700 text-white py-2 rounded-lg text-lg transition border border-slate-700"><i class="fa-solid fa-stop"></i></button></div><button onclick="recordLap()" class="w-full max-w-sm bg-brand-600 hover:bg-brand-500 text-white py-3 rounded-xl font-bold transition shadow-lg shadow-brand-500/20 text-md flex items-center justify-center gap-2"><i class="fa-solid fa-check-circle"></i> Adımı Kaydet</button></div>
+                </div>
+                <div class="flex flex-col gap-2 h-full overflow-hidden">
+                    <div class="grid grid-cols-2 gap-2 shrink-0"><div class="glass-panel p-3 rounded-xl border-l-4 border-emerald-500"><div class="text-[10px] text-slate-400 uppercase font-semibold">Standart Zaman</div><div class="text-3xl font-bold text-white mt-1" id="ts_std_time">0.00 sn</div></div><div class="glass-panel p-3 rounded-xl border-l-4 border-orange-500"><div class="text-[10px] text-slate-400 uppercase font-semibold">VA / NVA Oranı</div><div class="text-3xl font-bold text-white mt-1" id="ts_va_ratio">-%</div></div></div>
+                    <div class="glass-panel p-0 rounded-xl flex-1 flex flex-col overflow-hidden min-h-0 border-b-4 border-slate-700"><div class="bg-slate-800 px-4 py-2 border-b border-slate-700 flex justify-between items-center shrink-0"><h3 class="font-bold text-white text-base">Ölçüm Detayları</h3><button onclick="openClearTimeStudyModal()" class="text-[10px] text-red-400 hover:text-white transition flex items-center gap-1"><i class="fa-solid fa-trash"></i> Temizle</button></div><div class="overflow-y-auto custom-scroll flex-1 p-0"><table class="w-full text-xs text-left"><thead class="text-slate-500 uppercase font-bold sticky top-0 bg-slate-900/95 backdrop-blur z-10 shadow-sm"><tr><th class="px-4 py-2">Adım</th><th class="px-4 py-2">Süre</th><th class="px-4 py-2">Tempo</th><th class="px-4 py-2">Normal</th><th class="px-4 py-2 text-right">Sil</th></tr></thead><tbody id="timeStudyTable" class="divide-y divide-slate-800 text-slate-300"></tbody></table></div></div>
+                    <div class="glass-panel p-0 rounded-xl flex flex-col overflow-hidden h-48 shrink-0"><div class="bg-slate-800 px-4 py-2 border-b border-slate-700 shrink-0"><h3 class="font-bold text-white text-lg flex items-center gap-2"><i class="fa-solid fa-chart-bar text-emerald-400"></i> Operasyon Bazlı Özet</h3></div><div class="overflow-y-auto custom-scroll flex-1 p-0"><table class="w-full text-xs text-left"><thead class="text-slate-500 uppercase font-bold sticky top-0 bg-slate-900/95 backdrop-blur z-10"><tr><th class="px-4 py-2">Operasyon</th><th class="px-4 py-2">Ort. Gözlenen</th><th class="px-4 py-2">Ort. Standart</th></tr></thead><tbody id="stepSummaryTable" class="divide-y divide-slate-800 text-slate-300"></tbody></table></div></div>
+                </div>
+            </div>
+        </div>
+
+        <div id="smed-tab" class="tab-content hidden space-y-6">
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-6 h-full">
+                <div class="glass-panel p-6 rounded-xl"><h3 class="text-lg font-semibold text-white mb-4 text-purple-400">SMED - Model Değişimi</h3><div class="space-y-4"><div><label class="text-xs text-slate-400">İşlem Adımı</label><input type="text" id="smed_name" class="modern-input" placeholder="Örn: Kalıp Sökme"></div><div class="grid grid-cols-2 gap-4"><div><label class="text-xs text-slate-400">Süre (Dk)</label><input type="number" id="smed_time" class="modern-input"></div><div><label class="text-xs text-slate-400">Tip</label><select id="smed_type" class="modern-input bg-slate-900"><option value="internal">İç (Duruş)</option><option value="external">Dış (Hazırlık)</option></select></div></div><button onclick="addSmedData()" class="w-full bg-purple-600 hover:bg-purple-500 text-white font-medium py-2 rounded-lg transition shadow-lg">Ekle</button></div><div class="mt-6 max-h-64 overflow-y-auto custom-scroll border border-slate-700 rounded-lg"><table class="w-full text-sm text-left"><thead class="bg-slate-800 text-xs uppercase text-slate-400 sticky top-0"><tr><th class="px-3 py-2">İşlem</th><th class="px-3 py-2">Süre</th><th class="px-3 py-2">Tip</th><th class="px-3 py-2">Sil</th></tr></thead><tbody id="smedTableBody" class="divide-y divide-slate-800"></tbody></table></div></div>
+                <div class="glass-panel p-6 rounded-xl flex flex-col justify-center"><h3 class="text-lg font-semibold text-white mb-2">İç vs Dış Setup Analizi</h3><div class="h-64"><canvas id="smedChart"></canvas></div><div class="mt-4 grid grid-cols-2 gap-4 text-center"><div class="bg-red-900/20 p-2 rounded border border-red-900/50"><div class="text-xs text-red-400">Toplam İç Süre (Duruş)</div><div class="text-xl font-bold text-white" id="smed_internal_total">0 dk</div></div><div class="bg-green-900/20 p-2 rounded border border-green-900/50"><div class="text-xs text-green-400">Toplam Dış Süre (Hazırlık)</div><div class="text-xl font-bold text-white" id="smed_external_total">0 dk</div></div></div></div>
+            </div>
+        </div>
+
+        <div id="kanban-tab" class="tab-content hidden space-y-6">
+            <div class="flex flex-col md:flex-row gap-6 h-[calc(100vh-180px)]">
+                <div class="flex-1 bg-slate-900/50 border border-slate-700 rounded-xl p-4 flex flex-col"><div class="flex justify-between items-center mb-4 pb-2 border-b border-slate-700"><h3 class="font-bold text-white flex items-center gap-2"><div class="w-3 h-3 rounded-full bg-red-500"></div> Yapılacaklar</h3><span class="text-xs bg-slate-800 px-2 py-1 rounded text-slate-400" id="count_todo">0</span></div><div class="mb-3 flex gap-2"><input type="text" id="kanban_input" class="modern-input" placeholder="Yeni Görev..."><button onclick="addKanbanTask()" class="bg-brand-600 hover:bg-brand-500 text-white rounded px-3 transition"><i class="fa-solid fa-plus"></i></button></div><div id="col_todo" class="flex-1 overflow-y-auto custom-scroll space-y-2"></div></div>
+                <div class="flex-1 bg-slate-900/50 border border-slate-700 rounded-xl p-4 flex flex-col"><div class="flex justify-between items-center mb-4 pb-2 border-b border-slate-700"><h3 class="font-bold text-white flex items-center gap-2"><div class="w-3 h-3 rounded-full bg-yellow-500"></div> Sürüyor</h3><span class="text-xs bg-slate-800 px-2 py-1 rounded text-slate-400" id="count_inprogress">0</span></div><div id="col_inprogress" class="flex-1 overflow-y-auto custom-scroll space-y-2"></div></div>
+                <div class="flex-1 bg-slate-900/50 border border-slate-700 rounded-xl p-4 flex flex-col"><div class="flex justify-between items-center mb-4 pb-2 border-b border-slate-700"><h3 class="font-bold text-white flex items-center gap-2"><div class="w-3 h-3 rounded-full bg-green-500"></div> Bitti</h3><span class="text-xs bg-slate-800 px-2 py-1 rounded text-slate-400" id="count_done">0</span></div><div id="col_done" class="flex-1 overflow-y-auto custom-scroll space-y-2"></div></div>
+            </div>
+        </div>
+
+        <div id="logbook-tab" class="tab-content hidden space-y-6">
+            <div class="grid grid-cols-1 lg:grid-cols-3 gap-6 h-[calc(100vh-180px)]"><div class="glass-panel p-6 rounded-xl h-fit"><h3 class="text-lg font-semibold text-white mb-4 text-yellow-400">Günlük Kaydı</h3><div class="space-y-4"><div><label class="text-xs text-slate-400">Not / Olay</label><textarea id="log_text" class="modern-input h-32 resize-none" placeholder="Bugün ne oldu? (Arıza, malzeme gecikmesi, notlar...)"></textarea></div><div><label class="text-xs text-slate-400">Kategori</label><select id="log_type" class="modern-input bg-slate-900"><option value="info">Bilgi</option><option value="issue">Sorun/Arıza</option><option value="maintenance">Bakım</option></select></div><button onclick="addLogEntry()" class="w-full bg-yellow-600 hover:bg-yellow-500 text-white font-medium py-2 rounded-lg transition shadow-lg">Kaydet</button></div></div><div class="lg:col-span-2 glass-panel p-6 rounded-xl flex flex-col h-full overflow-hidden"><h3 class="text-lg font-semibold text-white mb-4 border-b border-slate-700 pb-2">Kayıt Geçmişi</h3><div class="flex-1 overflow-y-auto custom-scroll pr-2 space-y-3" id="logbook_list"></div></div></div>
+        </div>
+    </main>
+
+    <script>
+        // GLOBAL VARIABLES
+        let machines = {}; let history = {}; let currentMachineId = null; let charts = {};
+        let timerInterval, startTime, elapsedTime = 0, isRunning = false; let lastLapTime = 0; let tsSteps = []; let tsCurrentStepIndex = 0;
+        let modalCallback = null;
+
+        // TOAST SYSTEM
+        function showToast(message, type = 'success') {
+            const container = document.getElementById('toast-container');
+            const toast = document.createElement('div');
+            const colors = type === 'success' ? 'bg-emerald-500' : (type === 'error' ? 'bg-red-500' : 'bg-brand-500');
+            const icon = type === 'success' ? 'fa-check' : (type === 'error' ? 'fa-exclamation-triangle' : 'fa-info');
+            toast.className = `toast-enter flex items-center w-72 p-4 text-white rounded-lg shadow-2xl backdrop-blur-md ${colors} bg-opacity-90 cursor-pointer hover:bg-opacity-100 transition`;
+            toast.innerHTML = `<div class="inline-flex items-center justify-center flex-shrink-0 w-8 h-8 rounded-lg bg-white bg-opacity-20"><i class="fa-solid ${icon}"></i></div><div class="ml-3 text-sm font-medium">${message}</div>`;
+            toast.onclick = () => toast.remove();
+            container.appendChild(toast);
+            setTimeout(() => { toast.style.opacity = '0'; toast.style.transform = 'translateX(100%)'; setTimeout(() => toast.remove(), 300); }, 3000);
+        }
+
+        // STORAGE FUNCTIONS
+        function saveData() { localStorage.setItem('fabrika_machines', JSON.stringify(machines)); localStorage.setItem('fabrika_currentId', currentMachineId); }
+        function saveHistory() { localStorage.setItem('fabrika_history', JSON.stringify(history)); }
+
+        function loadLocalData() {
+            const storedMachines = localStorage.getItem('fabrika_machines');
+            const storedHistory = localStorage.getItem('fabrika_history');
+            const storedId = localStorage.getItem('fabrika_currentId');
+
+            if (storedMachines) {
+                try {
+                    machines = JSON.parse(storedMachines);
+                    if (Object.keys(machines).length > 0) {
+                        if (storedId && machines[storedId]) { currentMachineId = storedId; } else { currentMachineId = Object.keys(machines)[0]; }
+                    } else { openInitialMachineModal(); return; }
+                } catch(e) { openInitialMachineModal(); return; }
+            } else { openInitialMachineModal(); return; }
+
+            if (storedHistory) { try { history = JSON.parse(storedHistory); } catch(e) { history = {}; } }
+            updateMachineSelect();
+            loadMachineData(currentMachineId);
+        }
+
+        // CORE MACHINE LOGIC
+        function createMachine(name) {
+            const id = 'mach_' + Date.now();
+            machines[id] = { name: name, oee: { shiftTime: '', plannedDowntime: '', unplannedDowntime: '', idealCycle: '', totalCount: '', rejectCount: '' }, pareto: [], capacity: { time: '', theoretical: '', actual: '' }, efficiency: { stdHours: '', actHours: '' }, timeStudy: [], tsSettings: { steps: "Hazırlık, İşlem, Kontrol", allowance: 15 }, smed: [], kanban: { todo: [], inprogress: [], done: [] }, taktSettings: { available: '', demand: '' }, logbook: [] };
+            currentMachineId = id;
+            updateMachineSelect();
+            saveData();
+            return id;
+        }
+
+        // MODAL LOGIC
+        function openModal(title, message, isInput, confirmText, type, callback, canCancel = true) {
+            const modal = document.getElementById('custom-modal');
+            document.getElementById('modal-title').innerText = title;
+            document.getElementById('modal-message').innerText = message;
+            modalCallback = callback;
+            const inputContainer = document.getElementById('modal-input-container');
+            const confirmBtn = document.getElementById('modal-confirm-btn');
+            const cancelBtn = document.getElementById('modal-cancel-btn');
+
+            if(isInput) { inputContainer.classList.remove('hidden'); document.getElementById('modal-input').value = ''; setTimeout(() => document.getElementById('modal-input').focus(), 100); } else { inputContainer.classList.add('hidden'); }
+            if (!canCancel) { cancelBtn.classList.add('hidden'); } else { cancelBtn.classList.remove('hidden'); }
+
+            confirmBtn.innerText = confirmText;
+            confirmBtn.className = "px-4 py-2 rounded-lg text-white text-sm font-medium transition shadow-lg " + (type === 'danger' ? 'bg-red-600 hover:bg-red-500 shadow-red-500/20' : 'bg-brand-600 hover:bg-brand-500 shadow-brand-500/20');
+            modal.classList.add('modal-open');
+        }
+
+        function closeModal() { document.getElementById('custom-modal').classList.remove('modal-open'); modalCallback = null; }
+
+        document.getElementById('modal-confirm-btn').addEventListener('click', () => { const val = document.getElementById('modal-input').value; const cb = modalCallback; closeModal(); if(cb) cb(val); });
+        document.getElementById('modal-input').addEventListener('keypress', (e) => { if (e.key === 'Enter') document.getElementById('modal-confirm-btn').click(); });
+
+        function openInitialMachineModal() { openModal("Kurulum", "Başlamak için lütfen ilk makinanızın ismini girin:", true, "Başla", "primary", (name) => { if (name && name.trim() !== "") { createMachine(name); loadMachineData(currentMachineId); renderDashboard(); showToast(`${name} oluşturuldu.`); } else { showToast("Geçersiz isim!", "error"); setTimeout(openInitialMachineModal, 300); } }, false); }
+        function openAddMachineModal() { openModal("Yeni Makina Ekle", "Lütfen yeni makinanın adını giriniz:", true, "Oluştur", "primary", (name) => { if (name && name.trim() !== "") { createMachine(name); loadMachineData(currentMachineId); showToast(`${name} eklendi.`); renderDashboard(); } else { showToast("Geçersiz isim!", "error"); } }); }
+        function openDeleteMachineModal() { if (Object.keys(machines).length <= 1) { showToast("En az bir makina kalmalı!", "error"); return; } const machineName = machines[currentMachineId]?.name || "Makina"; openModal("Makinayı Sil", `${machineName} silinecek. Emin misiniz?`, false, "Sil", "danger", () => { delete machines[currentMachineId]; currentMachineId = Object.keys(machines)[0]; updateMachineSelect(); loadMachineData(currentMachineId); saveData(); showToast("Makina silindi.", 'info'); renderDashboard(); switchTab('dashboard'); }); }
+
+        function updateMachineSelect() {
+            const select = document.getElementById('machineSelect');
+            select.innerHTML = '';
+            Object.keys(machines).forEach(key => { const option = document.createElement('option'); option.value = key; option.text = machines[key].name; select.appendChild(option); });
+            select.value = currentMachineId || '';
+        }
+
+        // DROPDOWN DEĞİŞİMİNDE TETİKLENEN KOD
+        document.getElementById('machineSelect').addEventListener('change', (e) => {
+            currentMachineId = e.target.value;
+            saveData();
+            loadMachineData(currentMachineId);
+            showToast(`${machines[currentMachineId].name} yüklendi.`, 'info');
+        });
+
+        // TAB SWITCHER
+        function switchTab(tabId, event) {
+            if(event) event.preventDefault();
+            document.querySelectorAll('.tab-content').forEach(el => el.classList.add('hidden'));
+            document.getElementById(tabId + '-tab').classList.remove('hidden');
+            document.querySelectorAll('.nav-tab').forEach(btn => btn.classList.remove('active'));
+            const navBtn = document.getElementById('nav-' + tabId);
+            if(navBtn) navBtn.classList.add('active');
+
+            if(tabId === 'dashboard') renderDashboard();
+            if(tabId === 'oee') calculateOEE(false);
+            if(tabId === 'pareto') renderParetoChart();
+            if(tabId === 'compare') renderComparison();
+            if(tabId === 'smed') renderSmedChart();
+            if(tabId === 'timeStudy') { renderTimeStudyTable(); recalcTimeStudy(); }
+            if(tabId === 'takt') calculateTakt(false);
+            if(tabId === 'logbook') renderLogbook();
+        }
+
+        // TÜM BİLEŞENLERİ YÜKLEYEN ANA FONKSİYON
+        function loadMachineData(id) {
+            if(!machines[id]) return;
+
+            try {
+                // Değerleri Inputlara Bas ve OnInput Olaylarını Bağla
+                ['shiftTime','plannedDowntime','unplannedDowntime','idealCycle','totalCount','rejectCount'].forEach(f=>{ const el=document.getElementById(`oee_${f}`); if(el) { el.value=machines[id].oee[f]||''; el.oninput=()=>{ machines[id].oee[f]=el.value; saveData(); }; } });
+                ['time','theoretical','actual'].forEach(f=>{ const el=document.getElementById(`cap_${f}`); if(el) { el.value=machines[id].capacity[f]||''; el.oninput=()=>{ machines[id].capacity[f]=el.value; saveData(); }; } });
+                ['stdHours','actHours'].forEach(f=>{ const el=document.getElementById(`eff_${f}`); if(el) { el.value=machines[id].efficiency[f]||''; el.oninput=()=>{ machines[id].efficiency[f]=el.value; saveData(); }; } });
+
+                if(!machines[id].tsSettings) machines[id].tsSettings={steps:"Hazırlık, İşlem, Kontrol",allowance:15};
+                const tsInput = document.getElementById('ts_steps_input'); if(tsInput) tsInput.value=machines[id].tsSettings.steps;
+                const tsAllow = document.getElementById('ts_allowance'); if(tsAllow) tsAllow.value=machines[id].tsSettings.allowance;
+                updateTsStepsArray();
+
+                if(!machines[id].taktSettings) machines[id].taktSettings={available:'',demand:''};
+                const taktAv = document.getElementById('takt_time_available'); if(taktAv) taktAv.value=machines[id].taktSettings.available;
+                const taktDem = document.getElementById('takt_demand'); if(taktDem) taktDem.value=machines[id].taktSettings.demand;
+
+                // Tabloları ve Grafikleri Makinenin Verisiyle Yeniden Çiz
+                renderParetoTable();
+                renderParetoChart();
+                renderTimeStudyTable();
+                recalcTimeStudy();
+                calculateOEE(false);
+                calculateCapacity(false);
+                calculateEfficiency(false);
+                calculateTakt(false);
+                renderSmedTable();
+                renderSmedChart();
+                loadKanbanBoard();
+                renderLogbook();
+            } catch (err) {
+                console.error("Yükleme sırasında hata oluştu: ", err);
+            }
+        }
+
+        // --- DASHBOARD FONKSİYONLARI ---
+        function calculateMachineStats(m) { const s=parseFloat(m.oee.shiftTime)||0, pd=parseFloat(m.oee.plannedDowntime)||0, upd=parseFloat(m.oee.unplannedDowntime)||0, ic=parseFloat(m.oee.idealCycle)||0, tc=parseFloat(m.oee.totalCount)||0, rc=parseFloat(m.oee.rejectCount)||0; const pp=s-pd, op=pp-upd, av=pp>0?(op/pp)*100:0, pf=op>0?((tc*(ic/60))/op)*100:0, q=tc>0?((tc-rc)/tc)*100:0, oee=(av/100)*(pf/100)*(q/100)*100; return {oee,av,pf,q,count:tc}; }
+        function selectMachineFromDashboard(id) { currentMachineId = id; updateMachineSelect(); switchTab('oee'); loadMachineData(currentMachineId); }
+        function renderDashboard() { const grid = document.getElementById('dashboard-grid'); grid.innerHTML = ''; if (Object.keys(machines).length === 0) { grid.innerHTML = '<div class="col-span-full text-center text-slate-500 py-10">Henüz makina yok.</div>'; return; } Object.keys(machines).forEach(id => { const m = machines[id]; const stats = calculateMachineStats(m); let statusColor = "bg-red-500"; let statusText = "Kritik"; if (stats.oee > 85) { statusColor = "bg-emerald-500"; statusText = "Mükemmel"; } else if (stats.oee > 70) { statusColor = "bg-blue-500"; statusText = "İyi"; } else if (stats.oee > 50) { statusColor = "bg-amber-500"; statusText = "Orta"; } if (stats.oee === 0 && m.oee.shiftTime == "") { statusColor = "bg-slate-500"; statusText = "Veri Yok"; } const card = `<div onclick="selectMachineFromDashboard('${id}')" class="dash-card glass-panel p-5 rounded-xl border border-slate-700 cursor-pointer transition-all duration-300 relative overflow-hidden group"><div class="absolute top-0 left-0 w-1 h-full ${statusColor}"></div><div class="flex justify-between items-start mb-4"><h3 class="font-bold text-white text-lg truncate pr-2">${m.name}</h3><span class="text-[10px] px-2 py-1 rounded bg-slate-800 border border-slate-600 text-slate-300">${statusText}</span></div><div class="flex items-end gap-2 mb-4"><span class="text-4xl font-bold text-white">%${stats.oee.toFixed(1)}</span><span class="text-xs text-slate-400 mb-1">OEE</span></div><div class="grid grid-cols-3 gap-2 text-center text-xs bg-slate-800/50 p-2 rounded-lg"><div><div class="text-slate-500">Kull.</div><div class="font-bold text-blue-400">%${stats.av.toFixed(0)}</div></div><div><div class="text-slate-500">Perf.</div><div class="font-bold text-amber-400">%${stats.pf.toFixed(0)}</div></div><div><div class="text-slate-500">Kalite</div><div class="font-bold text-emerald-400">%${stats.q.toFixed(0)}</div></div></div></div>`; grid.innerHTML += card; }); }
+
+        // --- HESAPLAMA VE ÇİZİM FONKSİYONLARI ---
+
+        // OEE
+        function calculateOEE(n=true) { if(!currentMachineId) return; const d=machines[currentMachineId].oee; const s=parseFloat(d.shiftTime)||0, pd=parseFloat(d.plannedDowntime)||0, upd=parseFloat(d.unplannedDowntime)||0, ic=parseFloat(d.idealCycle)||0, tc=parseFloat(d.totalCount)||0, rc=parseFloat(d.rejectCount)||0; if(s===0&&!n){ resetOEEVisuals(); return; } if(s===0&&n){ showToast("Vardiya süresi giriniz","error"); return; } const pp=s-pd, op=pp-upd, av=pp>0?(op/pp)*100:0, pf=op>0?((tc*(ic/60))/op)*100:0, q=tc>0?((tc-rc)/tc)*100:0, oee=(av/100)*(pf/100)*(q/100)*100; document.getElementById('res_availability').innerText=av.toFixed(1)+'%'; document.getElementById('bar_availability').style.width=Math.min(av,100)+'%'; document.getElementById('res_performance').innerText=pf.toFixed(1)+'%'; document.getElementById('bar_performance').style.width=Math.min(pf,100)+'%'; document.getElementById('res_quality').innerText=q.toFixed(1)+'%'; document.getElementById('bar_quality').style.width=Math.min(q,100)+'%'; document.getElementById('res_oee').innerText=oee.toFixed(1)+'%'; let c="Kritik"; let cl="text-red-400"; if(oee>85){c="Mükemmel";cl="text-emerald-400";} else if(oee>70){c="İyi";cl="text-blue-400";} else if(oee>50){c="Orta";cl="text-amber-400";} document.getElementById('oee_comment').innerText=c; document.getElementById('oee_comment').className=`text-xs mt-2 font-medium ${cl}`; updateOEEChart(av,pf,q,oee); if(n) showToast("OEE Hesaplandı","success"); }
+        function resetOEEVisuals() { document.getElementById('res_availability').innerText='-%'; document.getElementById('bar_availability').style.width='0%'; document.getElementById('res_performance').innerText='-%'; document.getElementById('bar_performance').style.width='0%'; document.getElementById('res_quality').innerText='-%'; document.getElementById('bar_quality').style.width='0%'; document.getElementById('res_oee').innerText='-%'; document.getElementById('oee_comment').innerText='Veri Girişi Bekleniyor...'; document.getElementById('oee_comment').className='text-xs text-brand-400 mt-2'; updateOEEChart(0,0,0,0); }
+        function updateOEEChart(a,p,q,o) { const ctx=document.getElementById('oeeChart').getContext('2d'); if(charts['oee']) charts['oee'].destroy(); charts['oee']=new Chart(ctx,{type:'bar',data:{labels:['Kullanılabilirlik','Performans','Kalite','OEE'],datasets:[{data:[a,p,q,o],backgroundColor:['#3b82f6','#eab308','#10b981','#8b5cf6'],borderRadius:5}]},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false}},scales:{y:{beginAtZero:true,max:100,grid:{color:'#334155'}},x:{grid:{display:false}}}}}); }
+
+        // Pareto
+        function addParetoData() { const r=document.getElementById('pareto_reason').value, c=parseFloat(document.getElementById('pareto_count').value); if(r&&c>0){ machines[currentMachineId].pareto.push({reason:r,count:c}); document.getElementById('pareto_reason').value=''; document.getElementById('pareto_count').value=''; saveData(); renderParetoTable(); renderParetoChart(); showToast("Duruş eklendi"); } else { showToast("Değer giriniz","error"); } }
+        function renderParetoTable() { const b=document.getElementById('paretoTableBody'); if(!b) return; b.innerHTML=''; machines[currentMachineId].pareto.forEach((i,x)=>{ b.innerHTML+=`<tr><td class="px-3 py-2 text-slate-300">${i.reason}</td><td class="px-3 py-2 text-slate-400">${i.count}</td><td class="px-3 py-2"><button onclick="deleteParetoItem(${x})" class="text-red-400 hover:text-red-300"><i class="fa-solid fa-trash"></i></button></td></tr>`; }); }
+        function deleteParetoItem(x) { machines[currentMachineId].pareto.splice(x,1); saveData(); renderParetoTable(); renderParetoChart(); }
+        function renderParetoChart() { const d=[...machines[currentMachineId].pareto].sort((a,b)=>b.count-a.count); if(d.length===0&&charts['pareto']){ charts['pareto'].destroy(); return; } const l=d.map(x=>x.reason), v=d.map(x=>x.count), t=v.reduce((a,b)=>a+b,0); let c=[], s=0; v.forEach(val=>{ s+=val; c.push((s/t)*100); }); const ctx=document.getElementById('paretoChart').getContext('2d'); if(charts['pareto']) charts['pareto'].destroy(); charts['pareto']=new Chart(ctx,{type:'bar',data:{labels:l,datasets:[{type:'line',label:'Kümülatif %',data:c,borderColor:'#f43f5e',yAxisID:'y1'},{label:'Değer',data:v,backgroundColor:'#3b82f6',yAxisID:'y'}]},options:{responsive:true,maintainAspectRatio:false,scales:{y:{grid:{color:'#334155'}},y1:{position:'right',max:100,grid:{display:false}},x:{grid:{display:false}}},plugins:{legend:{labels:{color:'#cbd5e1'}}}}}); }
+
+        // Capacity & Efficiency
+        function calculateCapacity(n=true) { if(!currentMachineId) return; const d=machines[currentMachineId].capacity, res=(d.time&&d.theoretical&&d.actual)?((d.actual/(d.time*d.theoretical))*100).toFixed(1)+'%':'0%'; document.getElementById('res_capacity').innerText=res; if(n&&d.actual) showToast("Kapasite Hesaplandı"); if(!n&&!d.time) document.getElementById('res_capacity').innerText='0%'; }
+        function calculateEfficiency(n=true) { if(!currentMachineId) return; const d=machines[currentMachineId].efficiency, res=(d.stdHours&&d.actHours)?((d.stdHours/d.actHours)*100).toFixed(1)+'%':'0%'; document.getElementById('res_efficiency').innerText=res; if(n&&d.actHours) showToast("Verimlilik Hesaplandı"); if(!n&&!d.stdHours) document.getElementById('res_efficiency').innerText='0%'; }
+
+        // Takt Time
+        function calculateTakt(save = true) { if (!currentMachineId) return; const availableMin = parseFloat(document.getElementById('takt_time_available').value); const demand = parseFloat(document.getElementById('takt_demand').value); if (save) { machines[currentMachineId].taktSettings.available = document.getElementById('takt_time_available').value; machines[currentMachineId].taktSettings.demand = document.getElementById('takt_demand').value; saveData(); } const resEl = document.getElementById('res_takt'); const iconEl = document.getElementById('takt_status_icon'); const textEl = document.getElementById('takt_status_text'); const descEl = document.getElementById('takt_status_desc'); if (availableMin > 0 && demand > 0) { const availableSec = availableMin * 60; const takt = availableSec / demand; resEl.innerText = takt.toFixed(1) + " sn"; const idealCycle = parseFloat(machines[currentMachineId].oee.idealCycle); if (idealCycle > 0) { if (idealCycle > takt) { iconEl.className = "w-24 h-24 rounded-full bg-red-900/20 border-4 border-red-500 flex items-center justify-center text-4xl mb-4"; iconEl.innerHTML = '<i class="fa-solid fa-triangle-exclamation text-red-500"></i>'; textEl.innerText = "Yetişemiyorsunuz!"; textEl.className = "text-xl font-bold text-red-400 mb-2"; descEl.innerText = `Mevcut hızınız (${idealCycle}sn), hedeflenen takt süresinden (${takt.toFixed(1)}sn) yavaş. Hızlanmalı veya fazla mesai yapmalısınız.`; } else { iconEl.className = "w-24 h-24 rounded-full bg-emerald-900/20 border-4 border-emerald-500 flex items-center justify-center text-4xl mb-4"; iconEl.innerHTML = '<i class="fa-solid fa-check text-emerald-500"></i>'; textEl.innerText = "Hızınız Yeterli"; textEl.className = "text-xl font-bold text-emerald-400 mb-2"; descEl.innerText = `Mevcut hızınız (${idealCycle}sn), talebi karşılamak için yeterli.`; } } else { iconEl.className = "w-24 h-24 rounded-full bg-slate-800 flex items-center justify-center text-4xl mb-4"; iconEl.innerHTML = '<i class="fa-solid fa-info text-slate-500"></i>'; textEl.innerText = "Kıyaslama Yapılamadı"; textEl.className = "text-xl font-bold text-white mb-2"; descEl.innerText = "OEE sekmesinden 'İdeal Çevrim Süresi'ni girerseniz durum analizi yapabilirim."; } } else { resEl.innerText = "0.0 sn"; iconEl.className = "w-24 h-24 rounded-full bg-slate-800 flex items-center justify-center text-4xl mb-4"; iconEl.innerHTML = '<i class="fa-solid fa-question text-slate-500"></i>'; textEl.innerText = "Veri Bekleniyor"; textEl.className = "text-xl font-bold text-white mb-2"; descEl.innerText = "Net Çalışma Süresi ve Müşteri Talebini girin."; } }
+
+        // Compare & History
+        function saveSnapshot() { if (!currentMachineId) return; const m = machines[currentMachineId]; const stats = calculateMachineStats(m); const timestamp = new Date().toISOString(); const displayDate = new Date().toLocaleString('tr-TR'); const snapshot = { id: crypto.randomUUID(), date: displayDate, timestamp: timestamp, oeeData: stats, machineName: m.name }; if (!history[currentMachineId]) history[currentMachineId] = []; history[currentMachineId].unshift(snapshot); saveHistory(); showToast("Geçmişe Kaydedildi"); renderComparison(); }
+        function deleteHistoryItem(snapshotId) { if (!currentMachineId || !history[currentMachineId]) return; history[currentMachineId] = history[currentMachineId].filter(h => h.id !== snapshotId); saveHistory(); renderComparison(); }
+        function renderComparison() { const listDiv = document.getElementById('history_list'); const countSpan = document.getElementById('history_count'); listDiv.innerHTML = ''; if (!currentMachineId || !history[currentMachineId] || history[currentMachineId].length === 0) { listDiv.innerHTML = '<div class="text-center text-slate-500 py-8">Bu makine için kayıt yok.</div>'; countSpan.innerText = '0 Kayıt'; updateTrendChart([], []); return; } const records = history[currentMachineId]; countSpan.innerText = `${records.length} Kayıt`; records.forEach(rec => { listDiv.innerHTML += `<div class="bg-slate-800 p-3 rounded-lg border border-slate-700 flex justify-between items-center group"><div><div class="text-xs text-slate-400 font-mono">${rec.date}</div><div class="font-bold text-white">OEE: %${rec.oeeData.oee.toFixed(1)}</div></div><button onclick="deleteHistoryItem('${rec.id}')" class="text-slate-600 hover:text-red-400 transition"><i class="fa-solid fa-trash"></i></button></div>`; }); const sortedRecords = [...records].sort((a, b) => new Date(a.timestamp) - new Date(b.timestamp)); const labels = sortedRecords.map(r => r.date.split(' ')[0]); const oeeValues = sortedRecords.map(r => r.oeeData.oee); updateTrendChart(labels, oeeValues); }
+        function updateTrendChart(labels, data) { const ctx = document.getElementById('trendChart').getContext('2d'); if (charts['trend']) charts['trend'].destroy(); charts['trend'] = new Chart(ctx, { type: 'line', data: { labels: labels, datasets: [{ label: 'OEE Değişimi (%)', data: data, borderColor: '#3b82f6', backgroundColor: 'rgba(59, 130, 246, 0.1)', borderWidth: 3, tension: 0.3, fill: true, pointBackgroundColor: '#fff', pointBorderColor: '#3b82f6', pointRadius: 5 }] }, options: { responsive: true, maintainAspectRatio: false, scales: { y: { beginAtZero: true, max: 100, grid: { color: '#334155' } }, x: { grid: { display: false } } }, plugins: { legend: { labels: { color: '#cbd5e1' } } } } }); }
+
+        // Time Study
+        function updateTsStepsArray() { const raw = document.getElementById('ts_steps_input').value; tsSteps = raw.split(',').map(s => s.trim()).filter(s => s !== ""); if(tsSteps.length === 0) tsSteps = ["Genel"]; if (!isRunning) { tsCurrentStepIndex = 0; document.getElementById('ts_current_step_display').innerText = `Hazır: ${tsSteps[0]}`; } }
+        function setupTimeStudySteps() { machines[currentMachineId].tsSettings.steps = document.getElementById('ts_steps_input').value; updateTsStepsArray(); saveData(); }
+        function updateStopwatchDisplay() { const d = Date.now()-startTime+elapsedTime, dt = new Date(d); document.getElementById('stopwatch').innerHTML = `${String(dt.getUTCMinutes()).padStart(2,'0')}:${String(dt.getUTCSeconds()).padStart(2,'0')}<span class="text-2xl text-slate-500">.${String(Math.floor(dt.getUTCMilliseconds()/10)).padStart(2,'0')}</span>`; }
+        function startStopwatch() { if(!isRunning) { startTime = Date.now(); timerInterval = setInterval(updateStopwatchDisplay, 10); isRunning = true; document.getElementById('ts_current_step_display').innerText = `Ölçülüyor: ${tsSteps[tsCurrentStepIndex]}`; document.getElementById('ts_current_step_display').className = "bg-green-900/50 px-4 py-1 rounded-full text-sm text-green-400 mb-2 font-bold border border-green-700 animate-pulse"; } }
+        function pauseStopwatch() { if(isRunning) { clearInterval(timerInterval); elapsedTime += Date.now()-startTime; isRunning = false; document.getElementById('ts_current_step_display').className = "bg-yellow-900/50 px-4 py-1 rounded-full text-sm text-yellow-400 mb-2 font-bold border border-yellow-700"; document.getElementById('ts_current_step_display').innerText = `Durduruldu: ${tsSteps[tsCurrentStepIndex]}`; } }
+        function resetStopwatch() { clearInterval(timerInterval); elapsedTime = 0; isRunning = false; lastLapTime = 0; tsCurrentStepIndex = 0; document.getElementById('stopwatch').innerHTML = `00:00<span class="text-2xl text-slate-500">.00</span>`; document.getElementById('ts_current_step_display').innerText = `Hazır: ${tsSteps[0]}`; document.getElementById('ts_current_step_display').className = "bg-slate-800 px-4 py-1 rounded-full text-sm text-brand-400 mb-2 font-bold border border-slate-700"; }
+        function recordLap() { const curr = isRunning ? ((Date.now()-startTime+elapsedTime)/1000) : (elapsedTime/1000); if(curr>0) { const lap = curr-lastLapTime; if(lap>0.05) { const rating = parseFloat(document.getElementById('ts_rating').value)||100; const isVA = document.getElementById('ts_is_va').checked; const currentStepName = tsSteps[tsCurrentStepIndex]; const normalTime = lap*(rating/100); machines[currentMachineId].timeStudy.push({step: currentStepName, time: parseFloat(lap.toFixed(2)), rating: rating, normalTime: parseFloat(normalTime.toFixed(2)), isVA: isVA}); lastLapTime = curr; tsCurrentStepIndex = (tsCurrentStepIndex+1)%tsSteps.length; if(isRunning) document.getElementById('ts_current_step_display').innerText = `Ölçülüyor: ${tsSteps[tsCurrentStepIndex]}`; saveData(); renderTimeStudyTable(); recalcTimeStudy(); showToast(`${currentStepName} kaydedildi.`); } } }
+        function openClearTimeStudyModal() { openModal("Listeyi Temizle", "Tüm zaman kayıtları silinecek.", false, "Temizle", "danger", () => { machines[currentMachineId].timeStudy = []; renderTimeStudyTable(); recalcTimeStudy(); saveData(); showToast("Liste temizlendi.", 'info'); }); }
+        function renderTimeStudyTable() { const b = document.getElementById('timeStudyTable'); if(!b) return; b.innerHTML = ''; machines[currentMachineId].timeStudy.forEach((row, i) => { const vaBadge = row.isVA ? '<span class="text-[10px] bg-emerald-900/50 text-emerald-400 px-1 rounded">VA</span>' : '<span class="text-[10px] bg-red-900/50 text-red-400 px-1 rounded">NVA</span>'; b.innerHTML += `<tr class="border-b border-slate-800/50 hover:bg-slate-800/50"><td class="px-4 py-2 font-medium">${row.step}</td><td class="px-4 py-2 font-mono text-slate-300">${row.time}</td><td class="px-4 py-2 text-yellow-500 font-mono">%${row.rating}</td><td class="px-4 py-2 font-bold text-brand-400 font-mono">${row.normalTime}</td><td class="px-4 py-2 text-right flex items-center justify-end gap-2">${vaBadge} <button onclick="deleteTimeStudy(${i})" class="text-slate-500 hover:text-red-400"><i class="fa-solid fa-xmark"></i></button></td></tr>`; }); }
+        function deleteTimeStudy(i) { machines[currentMachineId].timeStudy.splice(i, 1); saveData(); renderTimeStudyTable(); recalcTimeStudy(); }
+        function renderStepSummary() { const data=machines[currentMachineId].timeStudy; const allowance=parseFloat(document.getElementById('ts_allowance').value)||0; const tbody=document.getElementById('stepSummaryTable'); if(!tbody)return; tbody.innerHTML=''; if(data.length===0)return; const summary={}; data.forEach(item=>{ if(!summary[item.step]) summary[item.step]={totalTime:0,totalNormal:0,count:0}; summary[item.step].totalTime+=item.time; summary[item.step].totalNormal+=item.normalTime; summary[item.step].count+=1; }); Object.keys(summary).forEach(step=>{ const item=summary[step]; const avgTime=item.totalTime/item.count; const avgNormal=item.totalNormal/item.count; const avgStandard=avgNormal*(1+(allowance/100)); tbody.innerHTML+=`<tr class="border-b border-slate-800/50 hover:bg-slate-800/50"><td class="px-4 py-2 font-medium text-white">${step}</td><td class="px-4 py-2 font-mono text-slate-400">${avgTime.toFixed(2)} sn</td><td class="px-4 py-2 font-bold text-emerald-400 font-mono">${avgStandard.toFixed(2)} sn</td></tr>`; }); }
+        function recalcTimeStudy() { const data=machines[currentMachineId].timeStudy; renderStepSummary(); if(data.length===0){ document.getElementById('ts_std_time').innerText="0.00 sn"; document.getElementById('ts_va_ratio').innerText="-%"; return; } const stepStats={}; data.forEach(item=>{ if(!stepStats[item.step]) stepStats[item.step]={totalNormal:0,count:0}; stepStats[item.step].totalNormal+=item.normalTime; stepStats[item.step].count+=1; }); let unitNormalTime=0; Object.keys(stepStats).forEach(stepKey=>{ const stats=stepStats[stepKey]; unitNormalTime+=(stats.totalNormal/stats.count); }); const allowancePercent=parseFloat(document.getElementById('ts_allowance').value)||0; const unitStandardTime=unitNormalTime*(1+(allowancePercent/100)); document.getElementById('ts_std_time').innerText=unitStandardTime.toFixed(2)+" sn"; const totalVA=data.filter(d=>d.isVA).reduce((sum,d)=>sum+d.normalTime,0); const totalNVA=data.filter(d=>!d.isVA).reduce((sum,d)=>sum+d.normalTime,0); const totalTime=totalVA+totalNVA; const vaRatio=totalTime>0?(totalVA/totalTime)*100:0; document.getElementById('ts_va_ratio').innerText=`%${vaRatio.toFixed(1)}`; machines[currentMachineId].tsSettings.allowance=allowancePercent; saveData(); }
+
+        // SMED
+        function addSmedData() { const name=document.getElementById('smed_name').value; const time=parseFloat(document.getElementById('smed_time').value); const type=document.getElementById('smed_type').value; if(name && time>0){ machines[currentMachineId].smed.push({name,time,type}); document.getElementById('smed_name').value=''; document.getElementById('smed_time').value=''; saveData(); renderSmedTable(); renderSmedChart(); showToast("Eklendi"); } }
+        function renderSmedTable() { const b=document.getElementById('smedTableBody'); if(!b) return; b.innerHTML=''; machines[currentMachineId].smed.forEach((item,idx)=>{ const row=`<tr><td class="px-3 py-2 text-white">${item.name}</td><td class="px-3 py-2 text-white">${item.time} dk</td><td class="px-3 py-2"><span class="px-2 py-1 rounded text-xs ${item.type==='internal'?'bg-red-500/20 text-red-400':'bg-green-500/20 text-green-400'}">${item.type==='internal'?'İç (Duruş)':'Dış (Hazırlık)'}</span></td><td class="px-3 py-2"><button onclick="deleteSmed(${idx})" class="text-red-400 hover:text-red-300"><i class="fa-solid fa-trash-can"></i></button></td></tr>`; b.innerHTML+=row; }); }
+        function deleteSmed(idx) { machines[currentMachineId].smed.splice(idx,1); saveData(); renderSmedTable(); renderSmedChart(); }
+        function renderSmedChart() { const canvas=document.getElementById('smedChart'); if(!canvas) return; const internal=machines[currentMachineId].smed.filter(x=>x.type==='internal').reduce((a,b)=>a+b.time,0); const external=machines[currentMachineId].smed.filter(x=>x.type==='external').reduce((a,b)=>a+b.time,0); document.getElementById('smed_internal_total').innerText=internal+' dk'; document.getElementById('smed_external_total').innerText=external+' dk'; const ctx=canvas.getContext('2d'); if(charts['smed']) charts['smed'].destroy(); charts['smed']=new Chart(ctx,{type:'bar',data:{labels:['İç Setup','Dış Setup (Hazırlık)'],datasets:[{label:'Süre (dk)',data:[internal,external],backgroundColor:['#ef4444','#22c55e'],borderRadius:5}]},options:{responsive:true,maintainAspectRatio:false,scales:{y:{beginAtZero:true,grid:{color:'#334155'}},x:{grid:{display:false}}},plugins:{legend:{display:false}}}}); }
+
+        // KANBAN
+        function loadKanbanBoard() { const k=machines[currentMachineId].kanban; const cols={todo:'col_todo',inprogress:'col_inprogress',done:'col_done'}; const counts={todo:'count_todo',inprogress:'count_inprogress',done:'count_done'}; Object.keys(cols).forEach(key=>{ const div=document.getElementById(cols[key]); if(!div) return; div.innerHTML=''; document.getElementById(counts[key]).innerText=k[key].length; k[key].forEach((task,idx)=>{ let controls=''; if(key==='todo') controls=`<button onclick="moveKanban('${key}','inprogress',${idx})" class="text-slate-400 hover:text-white"><i class="fa-solid fa-arrow-right"></i></button>`; if(key==='inprogress') controls=`<button onclick="moveKanban('${key}','todo',${idx})" class="text-slate-400 hover:text-white mr-2"><i class="fa-solid fa-arrow-left"></i></button><button onclick="moveKanban('${key}','done',${idx})" class="text-slate-400 hover:text-white"><i class="fa-solid fa-arrow-right"></i></button>`; if(key==='done') controls=`<button onclick="moveKanban('${key}','inprogress',${idx})" class="text-slate-400 hover:text-white"><i class="fa-solid fa-arrow-left"></i></button>`; div.innerHTML+=`<div class="kanban-card group relative"><div class="pr-6">${task}</div><div class="absolute top-2 right-2 flex gap-1 bg-slate-800">${controls}<button onclick="deleteKanban('${key}',${idx})" class="text-red-500 hover:text-red-400 ml-2 opacity-0 group-hover:opacity-100 transition"><i class="fa-solid fa-trash"></i></button></div></div>`; }); }); }
+        function addKanbanTask() { const val=document.getElementById('kanban_input').value; if(val){ machines[currentMachineId].kanban.todo.push(val); document.getElementById('kanban_input').value=''; loadKanbanBoard(); saveData(); } }
+        function moveKanban(from,to,idx) { const item=machines[currentMachineId].kanban[from].splice(idx,1)[0]; machines[currentMachineId].kanban[to].push(item); loadKanbanBoard(); saveData(); }
+        function deleteKanban(col,idx) { machines[currentMachineId].kanban[col].splice(idx,1); loadKanbanBoard(); saveData(); }
+
+        // LOGBOOK
+        function addLogEntry() { const note=document.getElementById('log_text').value; const type=document.getElementById('log_type').value; if(!note.trim()) return; const entry={date:new Date().toLocaleString('tr-TR'),note:note,type:type}; machines[currentMachineId].logbook.unshift(entry); document.getElementById('log_text').value=''; saveData(); renderLogbook(); showToast("Not eklendi."); }
+        function renderLogbook() { const list=document.getElementById('logbook_list'); list.innerHTML=''; const logs=machines[currentMachineId].logbook; if(logs.length===0){ list.innerHTML='<div class="text-center text-slate-500 py-8">Henüz kayıt yok.</div>'; return; } logs.forEach((log,idx)=>{ let borderColor='border-slate-600'; let icon='fa-info-circle'; let colorClass='text-blue-400'; if(log.type==='issue'){borderColor='border-red-500'; icon='fa-triangle-exclamation'; colorClass='text-red-400';} if(log.type==='maintenance'){borderColor='border-yellow-500'; icon='fa-screwdriver-wrench'; colorClass='text-yellow-400';} list.innerHTML+=`<div class="bg-slate-800 p-4 rounded-lg border-l-4 ${borderColor} relative group"><div class="flex justify-between items-start mb-2"><span class="text-xs text-slate-400 font-mono">${log.date}</span><i class="fa-solid ${icon} ${colorClass}"></i></div><p class="text-sm text-white whitespace-pre-wrap">${log.note}</p><button onclick="deleteLogEntry(${idx})" class="absolute top-2 right-8 text-slate-600 hover:text-red-400 opacity-0 group-hover:opacity-100 transition"><i class="fa-solid fa-trash"></i></button></div>`; }); }
+        function deleteLogEntry(idx) { machines[currentMachineId].logbook.splice(idx, 1); saveData(); renderLogbook(); }
+
+        // --- EXCEL EXPORT (STYLED MATRICE FORMAT) ---
+        function downloadExcel() {
+            if (!currentMachineId) return;
+            const m = machines[currentMachineId];
+            const reportDate = new Date().toLocaleDateString('tr-TR');
+            const wb = XLSX.utils.book_new();
+
+            const centerStyle = { alignment: { horizontal: "center", vertical: "center", wrapText: true } };
+            const borderStyle = { border: { top: { style: "thin" }, bottom: { style: "thin" }, left: { style: "thin" }, right: { style: "thin" } } };
+            const tsCellStyle = { ...centerStyle, ...borderStyle };
+
+            function applyStyle(ws, range, style) {
+                for (let R=range.s.r; R<=range.e.r; ++R) {
+                    for (let C=range.s.c; C<=range.e.c; ++C) {
+                        const addr = XLSX.utils.encode_cell({r:R, c:C});
+                        if(!ws[addr]) continue;
+                        if(!ws[addr].s) ws[addr].s={};
+                        Object.assign(ws[addr].s, style);
+                    }
+                }
+            }
+
+            // --- 1. OEE Özet ---
+            const sumData = [["PARSAN - ÜRETİM RAPORU"],["Makina", m.name],["Tarih", reportDate],[],["--- OEE ANALİZİ ---"]];
+            const d = m.oee;
+            const s = parseFloat(d.shiftTime)||0, pd = parseFloat(d.plannedDowntime)||0, upd = parseFloat(d.unplannedDowntime)||0, ic = parseFloat(d.idealCycle)||0, tc = parseFloat(d.totalCount)||0, rc = parseFloat(d.rejectCount)||0;
+            const av = (s-pd)>0?((s-pd-upd)/(s-pd))*100:0;
+            const pf = (s-pd-upd)>0?((tc*(ic/60))/(s-pd-upd))*100:0;
+            const q = tc>0?((tc-rc)/tc)*100:0;
+            const oee = (av/100)*(pf/100)*(q/100)*100;
+
+            sumData.push(["Vardiya Süresi (dk)", d.shiftTime]);
+            sumData.push(["Planlı Duruş (dk)", d.plannedDowntime]);
+            sumData.push(["Arıza Duruş (dk)", d.unplannedDowntime]);
+            sumData.push(["İdeal Çevrim (sn)", d.idealCycle]);
+            sumData.push(["Toplam Üretim", tc]);
+            sumData.push(["Hatalı Üretim", rc]);
+            sumData.push([]);
+            sumData.push(["SONUÇLAR", ""]);
+            sumData.push(["Kullanılabilirlik", `%${av.toFixed(1)}`]);
+            sumData.push(["Performans", `%${pf.toFixed(1)}`]);
+            sumData.push(["Kalite", `%${q.toFixed(1)}`]);
+            sumData.push(["GENEL OEE", `%${oee.toFixed(1)}`]);
+
+            const wsSum = XLSX.utils.aoa_to_sheet(sumData);
+            wsSum['!cols'] = [{wch:40}, {wch:15}];
+            applyStyle(wsSum, XLSX.utils.decode_range(wsSum['!ref']), centerStyle);
+            XLSX.utils.book_append_sheet(wb, wsSum, "Genel Özet");
+
+            // --- 2. Zaman Etüdü ---
+            const tsData = m.timeStudy;
+            const steps = {};
+            tsData.forEach(i => { if(!steps[i.step]) steps[i.step]=[]; steps[i.step].push(i); });
+
+            let maxObs = 0;
+            Object.values(steps).forEach(a => maxObs = Math.max(maxObs, a.length));
+            if(maxObs < 5) maxObs = 5;
+
+            const sheetData = [];
+            const merges = [];
+
+            sheetData.push(["ZAMAN ETÜDÜ"]); merges.push({s:{r:0,c:0},e:{r:0,c:4+maxObs}});
+            sheetData.push(["TARİH", reportDate]);
+            sheetData.push(["MAKİNA", m.name]);
+            sheetData.push(["ÜRÜN KODU", ""]);
+            sheetData.push(["TEMPO(T)", "100%"]);
+            sheetData.push(["TOLERANS", `${m.tsSettings.allowance||15}%`]);
+            sheetData.push([]);
+
+            const head1 = ["SIRA", "OPERASYON ADIMLARI", ""];
+            head1.push("gözlemler (sn)"); for(let k=1; k<maxObs; k++) head1.push("");
+            head1.push("NORMAL ZAMAN", "STANDART ZAMAN");
+            const head2 = ["", "", ""]; for(let i=1; i<=maxObs; i++) head2.push(i); head2.push("", "");
+
+            sheetData.push(head1); sheetData.push(head2);
+
+            merges.push({s:{r:7,c:0},e:{r:8,c:0}}); merges.push({s:{r:7,c:1},e:{r:8,c:1}}); merges.push({s:{r:7,c:2},e:{r:8,c:2}});
+            merges.push({s:{r:7,c:3},e:{r:7,c:3+maxObs-1}}); merges.push({s:{r:7,c:3+maxObs},e:{r:8,c:3+maxObs}}); merges.push({s:{r:7,c:3+maxObs+1},e:{r:8,c:3+maxObs+1}});
+
+            let rowIdx=1, currRow=9, totalStd=0;
+            const allPerc = parseFloat(m.tsSettings.allowance)||15;
+            Object.keys(steps).forEach(sName => {
+                const obs = steps[sName];
+                let totNorm = 0;
+                obs.forEach(o => totNorm += o.normalTime);
+                const avgNorm = obs.length ? (totNorm/obs.length) : 0;
+                const std = avgNorm * (1 + (allPerc/100));
+                totalStd += std;
+
+                const rTime = [rowIdx, sName, "t"];
+                const rTempo = ["", "", "T"];
+                for(let i=0; i<maxObs; i++) {
+                    if(obs[i]) { rTime.push(String(obs[i].time).replace('.',',')); rTempo.push(obs[i].rating); }
+                    else { rTime.push(""); rTempo.push(""); }
+                }
+                rTime.push(String(avgNorm.toFixed(2)).replace('.',','), String(std.toFixed(2)).replace('.',','));
+                rTempo.push("", "");
+
+                sheetData.push(rTime); sheetData.push(rTempo);
+                merges.push({s:{r:currRow,c:0},e:{r:currRow+1,c:0}}); merges.push({s:{r:currRow,c:1},e:{r:currRow+1,c:1}});
+                merges.push({s:{r:currRow,c:3+maxObs},e:{r:currRow+1,c:3+maxObs}}); merges.push({s:{r:currRow,c:3+maxObs+1},e:{r:currRow+1,c:3+maxObs+1}});
+                rowIdx++; currRow+=2;
+            });
+
+            const foot = ["", "", "TOPLAM"]; for(let i=0; i<maxObs; i++) foot.push(""); foot.push("", String(totalStd.toFixed(2)).replace('.',','));
+            sheetData.push(foot);
+            sheetData.push(["HER CYCLEDA 1 PARÇA ÜRETİLMEKTEDİR"]);
+
+            const wsTS = XLSX.utils.aoa_to_sheet(sheetData);
+            wsTS['!merges'] = merges;
+            wsTS['!cols'] = [{wch:5}, {wch:40}, {wch:5}]; for(let i=0; i<maxObs; i++) wsTS['!cols'].push({wch:6}); wsTS['!cols'].push({wch:15}, {wch:15});
+
+            applyStyle(wsTS, XLSX.utils.decode_range(wsTS['!ref']), centerStyle);
+            applyStyle(wsTS, {s:{r:7,c:0}, e:{r:currRow, c:3+maxObs+1}}, tsCellStyle);
+            XLSX.utils.book_append_sheet(wb, wsTS, "Zaman Etüdü");
+
+            // --- 3. Diğer Veriler ---
+            if(m.smed.length > 0) { const ws = XLSX.utils.aoa_to_sheet([["İşlem", "Süre (dk)", "Tip"], ...m.smed.map(s=>[s.name, String(s.time).replace('.',','), s.type==='internal'?'İç':'Dış'])]); ws['!cols']=[{wch:40},{wch:15},{wch:15}]; applyStyle(ws, XLSX.utils.decode_range(ws['!ref']), centerStyle); XLSX.utils.book_append_sheet(wb, ws, "SMED"); }
+            if(m.pareto.length > 0) { const ws = XLSX.utils.aoa_to_sheet([["Sebep", "Süre/Adet"], ...m.pareto.map(p=>[p.reason, p.count])]); ws['!cols']=[{wch:40},{wch:15}]; applyStyle(ws, XLSX.utils.decode_range(ws['!ref']), centerStyle); XLSX.utils.book_append_sheet(wb, ws, "Pareto"); }
+            if(m.logbook.length > 0) { const ws = XLSX.utils.aoa_to_sheet([["Tarih", "Kategori", "Not"], ...m.logbook.map(l=>[l.date, l.type, l.note.replace(/(\r\n|\n|\r)/gm, " ").replace(/;/g, ",")])]); ws['!cols']=[{wch:20},{wch:15},{wch:50}]; applyStyle(ws, XLSX.utils.decode_range(ws['!ref']), centerStyle); XLSX.utils.book_append_sheet(wb, ws, "Günlük"); }
+
+            XLSX.writeFile(wb, `PARSAN_${m.name}_${reportDate.replace(/\./g,'-')}.xlsx`);
+            showToast("Excel Raporu Oluşturuldu");
+        }
+
+        // --- KOMPLE YEDEKLEME (DATA BACKUP) ---
+        function downloadBackupExcel() {
+            if (Object.keys(machines).length === 0) { showToast("Yedeklenecek veri yok.", "error"); return; }
+            const wb = XLSX.utils.book_new();
+            const dateStr = new Date().toISOString().slice(0,10);
+            const mRows = Object.keys(machines).map(k => { const m = machines[k]; return { ID: k, Name: m.name, OEE_ShiftTime: m.oee.shiftTime, OEE_PlannedDowntime: m.oee.plannedDowntime, OEE_UnplannedDowntime: m.oee.unplannedDowntime, OEE_IdealCycle: m.oee.idealCycle, OEE_TotalCount: m.oee.totalCount, OEE_RejectCount: m.oee.rejectCount, Cap_Time: m.capacity.time, Cap_Theo: m.capacity.theoretical, Cap_Act: m.capacity.actual, Eff_Std: m.efficiency.stdHours, Eff_Act: m.efficiency.actHours, TS_Steps: m.tsSettings.steps, TS_Allowance: m.tsSettings.allowance, Takt_Available: m.taktSettings.available, Takt_Demand: m.taktSettings.demand }; });
+            XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(mRows), "Machines");
+
+            let pRows=[], tsRows=[], sRows=[], kRows=[], lRows=[];
+            Object.keys(machines).forEach(k => {
+                machines[k].pareto.forEach(p => pRows.push({MachineID:k, Reason:p.reason, Count:p.count}));
+                machines[k].timeStudy.forEach(t => tsRows.push({MachineID:k, Step:t.step, Time:t.time, Rating:t.rating, NormalTime:t.normalTime, IsVA:t.isVA}));
+                machines[k].smed.forEach(s => sRows.push({MachineID:k, Name:s.name, Time:s.time, Type:s.type}));
+                machines[k].kanban.todo.forEach(t => kRows.push({MachineID:k, Status:'todo', Task:t}));
+                machines[k].kanban.inprogress.forEach(t => kRows.push({MachineID:k, Status:'inprogress', Task:t}));
+                machines[k].kanban.done.forEach(t => kRows.push({MachineID:k, Status:'done', Task:t}));
+                machines[k].logbook.forEach(l => lRows.push({MachineID:k, Date:l.date, Type:l.type, Note:l.note}));
+            });
+
+            if(pRows.length>0) XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(pRows), "Pareto");
+            if(tsRows.length>0) XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(tsRows), "TimeStudy");
+            if(sRows.length>0) XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(sRows), "SMED");
+            if(kRows.length>0) XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(kRows), "Kanban");
+            if(lRows.length>0) XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(lRows), "Logbook");
+
+            XLSX.writeFile(wb, `PARSAN_TUM_YEDEK_${dateStr}.xlsx`);
+            showToast("Tüm Sistem Yedeği İndirildi");
+        }
+
+        function uploadBackupExcel(inp) {
+            const f = inp.files[0];
+            if (!f) return;
+            const reader = new FileReader();
+            reader.onload = (e) => {
+                try {
+                    const data = new Uint8Array(e.target.result);
+                    const workbook = XLSX.read(data, { type: 'array' });
+                    const wsMachines = workbook.Sheets["Machines"];
+                    if (!wsMachines) { showToast("Geçersiz Yedek Dosyası", "error"); return; }
+
+                    const machineRows = XLSX.utils.sheet_to_json(wsMachines);
+                    machines = {};
+                    machineRows.forEach(r => {
+                        machines[r.ID] = {
+                            name: r.Name,
+                            oee: { shiftTime: r.OEE_ShiftTime||'', plannedDowntime: r.OEE_PlannedDowntime||'', unplannedDowntime: r.OEE_UnplannedDowntime||'', idealCycle: r.OEE_IdealCycle||'', totalCount: r.OEE_TotalCount||'', rejectCount: r.OEE_RejectCount||'' },
+                            pareto: [], capacity: { time: r.Cap_Time||'', theoretical: r.Cap_Theo||'', actual: r.Cap_Act||'' }, efficiency: { stdHours: r.Eff_Std||'', actHours: r.Eff_Act||'' }, timeStudy: [],
+                            tsSettings: { steps: r.TS_Steps||"Hazırlık, İşlem, Kontrol", allowance: r.TS_Allowance||15 }, smed: [], kanban: { todo: [], inprogress: [], done: [] }, taktSettings: { available: r.Takt_Available||'', demand: r.Takt_Demand||'' }, logbook: []
+                        };
+                    });
+
+                    if(workbook.Sheets["Pareto"]) XLSX.utils.sheet_to_json(workbook.Sheets["Pareto"]).forEach(r => { if(machines[r.MachineID]) machines[r.MachineID].pareto.push({reason: r.Reason, count: r.Count}); });
+                    if(workbook.Sheets["TimeStudy"]) XLSX.utils.sheet_to_json(workbook.Sheets["TimeStudy"]).forEach(r => { if(machines[r.MachineID]) machines[r.MachineID].timeStudy.push({step: r.Step, time: r.Time, rating: r.Rating, normalTime: r.NormalTime, isVA: r.IsVA}); });
+                    if(workbook.Sheets["SMED"]) XLSX.utils.sheet_to_json(workbook.Sheets["SMED"]).forEach(r => { if(machines[r.MachineID]) machines[r.MachineID].smed.push({name: r.Name, time: r.Time, type: r.Type}); });
+                    if(workbook.Sheets["Kanban"]) XLSX.utils.sheet_to_json(workbook.Sheets["Kanban"]).forEach(r => { if(machines[r.MachineID]) machines[r.MachineID].kanban[r.Status].push(r.Task); });
+                    if(workbook.Sheets["Logbook"]) XLSX.utils.sheet_to_json(workbook.Sheets["Logbook"]).forEach(r => { if(machines[r.MachineID]) machines[r.MachineID].logbook.push({date: r.Date, type: r.Type, note: r.Note}); });
+
+                    currentMachineId = Object.keys(machines)[0];
+                    updateMachineSelect();
+                    loadMachineData(currentMachineId);
+                    saveData();
+                    showToast("Yedek Başarıyla Yüklendi", "success");
+                } catch (err) { showToast("Dosya okuma hatası!", "error"); }
+                inp.value = '';
+            };
+            reader.readAsArrayBuffer(f);
+        }
+
+        document.addEventListener('DOMContentLoaded', () => { loadLocalData(); });
+    </script>
+</body>
+</html>
